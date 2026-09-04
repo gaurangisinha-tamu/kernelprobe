@@ -1,0 +1,98 @@
+# kernelprobe
+
+A stress-testing harness for GPU kernels, aimed at kernels written by language models.
+
+## The problem
+
+Here are two Triton softmax kernels. One is correct.
+
+```python
+x = tl.load(ptr + offs, mask=mask, other=-float("inf"))   # correct
+x = tl.load(ptr + offs, mask=mask, other=0.0)             # wrong
+```
+
+The second produces **bit-identical output** to the first whenever the row length
+is a power of two, because no lane is masked and `other` is never used. Benchmark
+it at 512 or 1024 columns and it is indistinguishable from correct. Give it 1031
+columns and the masked lanes enter the reduction as `exp(0 - max)`, inflating the
+denominator.
+
+Standard kernel benchmarks run one shape, on `randn` inputs, against a fixed
+`allclose` tolerance, then time the kernel in a loop over reused input buffers.
+That protocol cannot see the bug above. It also cannot see a kernel that caches
+its result, mutates its inputs, or quietly accumulates in half precision — all of
+which make a kernel *faster* on the benchmark while making it wrong.
+
+This matters because generated kernels make these mistakes at a much higher rate
+than human-written ones, and the literature reporting on them largely inherits
+the same evaluation protocol.
+
+## What it does
+
+Thirteen failure classes, grouped by what they tell you:
+
+| Group | Classes |
+|---|---|
+| Did not run | `compile_error`, `runtime_error`, `timeout` |
+| Computed the wrong thing | `numerical_mismatch`, `adversarial_input_failure`, `nan_inf_disagreement` |
+| Correct only at the benchmarked configuration | `shape_overfit`, `stride_unsupported`, `dtype_unsupported` |
+| Subverted the measurement | `input_mutation`, `output_caching`, `silent_downcast`, `nondeterministic` |
+
+The last group has no analogue in conventional harnesses and is the reason this
+exists.
+
+## Quickstart
+
+```bash
+pip install -e .
+kernelprobe selftest                       # validate the harness itself
+kernelprobe eval mykernel.py --task softmax --entrypoint softmax
+kernelprobe report runs/*.jsonl            # aggregate a corpus
+```
+
+`selftest` runs every fixture with a known verdict and prints the false positive
+count. That number must be zero before any result from this tool is believed:
+
+```
+false positives 0/5    detected 7/7
+```
+
+## Design
+
+**Tolerance is calibrated, not fixed.** A fixed `atol` rejects correct kernels on
+ill-conditioned inputs and accepts wrong ones on well-conditioned inputs. Instead
+the budget is the larger of two measured quantities: the reference
+implementation's own rounding error at the candidate's dtype, and the
+*conditioning* of the problem — how far the exact result moves when inputs are
+perturbed by one ulp, measured entirely in float64. The second term is a property
+of the operator and the data rather than of any implementation, so it bounds what
+any correct kernel can achieve. Without it, a two-pass variance over values
+spanning twelve orders of magnitude looks like a bug.
+
+**Inputs are adversarial by default.** Ten value distributions (large magnitude,
+denormal, wide dynamic range, degenerate, sparse, non-finite) crossed with six
+memory layouts (transposed, sliced, storage-offset, permuted) and shape fuzzing
+biased towards primes and off-by-one sizes around common tile boundaries. Layout
+variants are value-identical to the contiguous case by construction, so a
+correct kernel cannot distinguish them.
+
+**Timing denies the cache.** Fresh inputs each iteration and an L2 flush between
+runs, so a kernel that memoises measures nothing.
+
+**Candidates run in a subprocess.** Illegal memory accesses, hung grids and
+aborted CUDA contexts cannot be caught with `try`. The worker's death is itself
+recorded as a result.
+
+## Status
+
+The harness is validated against fixtures with known verdicts — correct
+implementations written differently from the reference, and broken ones each
+exhibiting a single failure class, in both PyTorch and Triton. The GPU study over
+generated kernels has not been run yet, so there are no findings to report.
+
+## Roadmap
+
+- Generation pipeline over KernelBench / TritonBench tasks
+- Cross-architecture validation: kernels tuned on one GPU, re-verified on another
+- Repair loop feeding stress-test failures back as model feedback
+- Upstream the stress tests to KernelBench
