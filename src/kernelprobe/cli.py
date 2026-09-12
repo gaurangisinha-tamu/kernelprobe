@@ -7,12 +7,14 @@ import sys
 from pathlib import Path
 
 from .aggregate import load_reports, summarize
+from .bench import compare, render_table
 from .device import describe
 from .findings import Severity
 from .library import BROKEN, CORRECT, TRITON_AVAILABLE, TRITON_BROKEN, TRITON_CORRECT
 from .registry import get_task, task_names
 from .runner import evaluate, write_reports
 from .sandbox import evaluate_source
+from .worker import load_from_source
 
 
 def cmd_tasks(args: argparse.Namespace) -> int:
@@ -105,6 +107,47 @@ def cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_shapes(text: str) -> list[tuple[int, ...]]:
+    return [tuple(int(d) for d in part.split("x")) for part in text.split(",")]
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    """Time a kernel against the task's PyTorch reference across several shapes.
+
+    Correctness is checked first: a speedup from a kernel that computes the
+    wrong thing is not a speedup, and reporting one is how benchmark numbers
+    become untrustworthy.
+    """
+    import torch
+
+    task = get_task(args.task)
+    source = Path(args.source).read_text()
+    name = args.name or Path(args.source).stem
+
+    report = evaluate_source(
+        args.task, source, args.entrypoint, name=name, timeout=args.timeout
+    )
+    if not report.passed:
+        print(f"not benchmarking {name}: it does not pass the correctness suite")
+        for f in report.findings:
+            if f.severity is Severity.FAIL:
+                print(f"  ! [{f.failure_class}] {f.check}: {f.message}")
+        return 1
+
+    candidate = load_from_source(source, args.entrypoint)
+    dtype = getattr(torch, args.dtype)
+    results = compare(
+        task,
+        task.reference,
+        {name: candidate},
+        shapes=_parse_shapes(args.shapes),
+        dtype=dtype,
+    )
+    print(f"correctness: pass ({len(report.findings)} warnings)\n")
+    print(render_table(results))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="kernelprobe", description="Stress-testing harness for GPU kernels"
@@ -129,6 +172,16 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--timeout", type=float, default=300.0)
     ev.add_argument("-o", "--out", default=None, help="append the report to this JSONL file")
     ev.set_defaults(func=cmd_eval)
+
+    bn = sub.add_parser("bench", help="time a kernel against the reference, after checking it")
+    bn.add_argument("source")
+    bn.add_argument("--task", required=True, choices=task_names())
+    bn.add_argument("--entrypoint", required=True)
+    bn.add_argument("--name", default=None)
+    bn.add_argument("--dtype", default="float32", choices=["float32", "float16", "bfloat16"])
+    bn.add_argument("--shapes", default="128x512,512x1024,1024x4096", help="e.g. 128x512,256x1024")
+    bn.add_argument("--timeout", type=float, default=300.0)
+    bn.set_defaults(func=cmd_bench)
 
     rp = sub.add_parser("report", help="aggregate reports into the headline numbers")
     rp.add_argument("paths", nargs="+")

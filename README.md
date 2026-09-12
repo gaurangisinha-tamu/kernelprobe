@@ -47,6 +47,7 @@ exists.
 pip install -e .
 kernelprobe selftest                       # validate the harness itself
 kernelprobe eval mykernel.py --task softmax --entrypoint softmax
+kernelprobe bench mykernel.py --task softmax --entrypoint softmax
 kernelprobe report runs/*.jsonl            # aggregate a corpus
 ```
 
@@ -78,6 +79,11 @@ correct kernel cannot distinguish them.
 
 **Timing denies the cache.** Fresh inputs each iteration and an L2 flush between
 runs, so a kernel that memoises measures nothing.
+
+**Speed is only reported for kernels that are correct.** `bench` runs the
+correctness suite first and refuses to time a kernel that fails it, alongside
+achieved memory bandwidth — for a bandwidth-bound operator, distance from the
+device's roofline says more than a ratio against PyTorch does.
 
 **Candidates run in a subprocess.** Illegal memory accesses, hung grids and
 aborted CUDA contexts cannot be caught with `try`. The worker's death is itself
