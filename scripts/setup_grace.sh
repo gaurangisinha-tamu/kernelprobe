@@ -12,6 +12,7 @@
 set -euo pipefail
 
 VENV="$SCRATCH/triton-env"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Verify these against the cluster before trusting them:  mla Python
 # PyTorch ships its own CUDA libraries, so no CUDA module is needed.
@@ -31,6 +32,7 @@ pip install -U pip
 pip install torch
 python -c "import triton" 2>/dev/null || pip install triton
 pip install pytest
+pip install -e "$REPO"     # the harness itself, so `kernelprobe` is on PATH
 
 python - <<'PY'
 import torch

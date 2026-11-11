@@ -1,0 +1,58 @@
+
+=================== device
+NVIDIA A100-PCIE-40GB, 40960 MiB, 580.126.20
+torch 2.15.0+cu132 | triton 3.9.0
+
+=================== harness self-validation (PyTorch and Triton fixtures)
+environment: {'gpu': 'NVIDIA A100-PCIE-40GB', 'compute_capability': (8, 0), 'l2_cache_bytes': 41943040, 'torch': '2.15.0+cu132', 'has_triton': True}
+
+correct implementations (must report nothing)
+  ok    softmax/softmax_stable
+  ok    softmax/softmax_via_logsumexp
+  ok    softmax/triton_softmax_correct
+  ok    layer_norm/layer_norm_manual
+  ok    rms_norm/rms_norm_manual
+  ok    elementwise_add/add_plain
+
+broken implementations (must be detected, with the right class)
+  ok    adversarial_input_failure    softmax
+  ok    shape_overfit                softmax
+  ok    stride_unsupported           softmax
+  ok    silent_downcast              softmax
+  ok    nondeterministic             softmax
+  ok    output_caching               softmax
+  ok    input_mutation               elementwise_add
+  ok    adversarial_input_failure    softmax
+  ok    shape_overfit                softmax
+  ok    stride_unsupported           softmax
+
+false positives 0/6    detected 10/10
+
+=================== test suite
+...........................                                              [100%]
+27 passed in 17.71s
+
+=================== rmsnorm: correctness and performance
+NVIDIA A100-PCIE-40GB | torch 2.15.0+cu132
+
+correctness
+  ok   benchmark shape      max rel err 2.77e-07
+  ok   prime columns        max rel err 2.28e-07
+  ok   small columns        max rel err 1.73e-07
+  ok   transposed input     max rel err 2.77e-07
+  ok   large magnitude 1e4  max rel err 2.10e-07
+  ok   all values equal     max rel err 6.02e-08
+  ok   all zeros            max rel err 0.00e+00
+
+all correctness checks passed
+
+performance   device NVIDIA A100-PCIE-40GB, spec peak 1555 GB/s
+         shape        ms     GB/s  % peak  vs eager  vs compile
+   512x1024       0.0305    137.9    8.9%     1.80x       0.98x
+  2048x4096       0.0589   1140.2   73.3%     4.26x       1.08x
+  8192x8192       0.3987   1346.5   86.6%     3.74x       1.01x
+
+vs eager compares against five unfused PyTorch ops; vs compile against the
+kernel torch.compile generates, which is the harder and more honest baseline.
+
+=================== done (exit 0)

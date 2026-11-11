@@ -2,8 +2,7 @@
 
     y = x * rsqrt(mean(x^2) + eps) * w
 
-One program instance per row. Fill in `_rms_norm_fwd_kernel`; the launcher
-below is complete.
+One program instance per row, accumulating in float32 whatever the input dtype.
 """
 
 from __future__ import annotations
@@ -53,12 +52,27 @@ def _rms_norm_fwd_kernel(
     harness has a detector for kernels that quietly compute at lower precision
     than requested.
     """
-    # --- replace this stub ---------------------------------------------------
     row = tl.program_id(0)
     cols = tl.arange(0, BLOCK_SIZE)
     mask = cols < n_cols
-    tl.store(y_ptr + row * y_row_stride + cols * y_col_stride, tl.zeros([BLOCK_SIZE], dtype=tl.float32), mask=mask)
-    # -------------------------------------------------------------------------
+
+    # Zero is the right fill here: masked lanes add nothing to a sum of squares.
+    x = tl.load(
+        x_ptr + row * x_row_stride + cols * x_col_stride, mask=mask, other=0.0
+    ).to(tl.float32)
+    w = tl.load(w_ptr + cols, mask=mask, other=0.0).to(tl.float32)
+
+    # Divide by the true column count, not BLOCK_SIZE, or every non-power-of-two
+    # row is normalised by the wrong mean.
+    mean_sq = tl.sum(x * x, axis=0) / n_cols
+    rstd = 1.0 / tl.sqrt(mean_sq + eps)
+    y = x * rstd * w
+
+    tl.store(
+        y_ptr + row * y_row_stride + cols * y_col_stride,
+        y.to(y_ptr.dtype.element_ty),
+        mask=mask,
+    )
 
 
 def rms_norm(x: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:

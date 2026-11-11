@@ -124,6 +124,7 @@ if TRITON_AVAILABLE:
             )
             return out
 
+        run.__name__ = "triton_" + getattr(kernel, "__name__", "kernel").lstrip("_")
         return run
 
     softmax = _launch(_softmax_correct)

@@ -91,10 +91,26 @@ recorded as a result.
 
 ## Status
 
-The harness is validated against fixtures with known verdicts — correct
-implementations written differently from the reference, and broken ones each
-exhibiting a single failure class, in both PyTorch and Triton. The GPU study over
-generated kernels has not been run yet, so there are no findings to report.
+Validated on an NVIDIA A100 (TAMU Grace), log in
+[`results/a100_job20476610.log`](results/a100_job20476610.log):
+
+- **Harness:** 0/6 false positives on correct implementations, 10/10 broken
+  implementations detected with the right failure class, across PyTorch and
+  Triton fixtures.
+- **RMSNorm kernel** ([`kernels/rmsnorm.py`](kernels/rmsnorm.py)): passes the full
+  stress suite, with max relative error 2.8e-7 against a float64 reference.
+
+  | shape | time | bandwidth | % of peak | vs eager | vs `torch.compile` |
+  |---|---|---|---|---|---|
+  | 512×1024 | 0.031 ms | 138 GB/s | 8.9% | 1.80× | 0.98× |
+  | 2048×4096 | 0.059 ms | 1140 GB/s | 73.3% | 4.26× | 1.08× |
+  | 8192×8192 | 0.399 ms | 1347 GB/s | 86.6% | 3.74× | 1.01× |
+
+  On par with the kernel `torch.compile` generates; the small shape is too
+  small to saturate the GPU.
+
+The study over model-generated kernels has not been run yet, so there are no
+findings about them to report.
 
 ## Roadmap
 
