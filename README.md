@@ -55,7 +55,7 @@ kernelprobe report runs/*.jsonl            # aggregate a corpus
 count. That number must be zero before any result from this tool is believed:
 
 ```
-false positives 0/5    detected 7/7
+false positives 0/6    detected 10/10
 ```
 
 ## Design
