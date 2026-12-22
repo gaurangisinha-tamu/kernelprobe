@@ -97,8 +97,11 @@ Validated on an NVIDIA A100 (TAMU Grace), log in
 - **Harness:** 0/6 false positives on correct implementations, 10/10 broken
   implementations detected with the right failure class, across PyTorch and
   Triton fixtures.
-- **RMSNorm kernel** ([`kernels/rmsnorm.py`](kernels/rmsnorm.py)): passes the full
-  stress suite, with max relative error 2.8e-7 against a float64 reference.
+- **RMSNorm kernel** ([`kernels/rmsnorm.py`](kernels/rmsnorm.py)): passes the
+  edge-case checks in [`scripts/run_rmsnorm.py`](scripts/run_rmsnorm.py) (prime
+  and tiny widths, transposed input, large magnitudes, constant rows, all
+  zeros), with max relative error 2.8e-7 against a float64 reference. It has
+  not yet been run through kernelprobe's own `eval` suite.
 
   | shape | time | bandwidth | % of peak | vs eager | vs `torch.compile` |
   |---|---|---|---|---|---|
@@ -107,7 +110,11 @@ Validated on an NVIDIA A100 (TAMU Grace), log in
   | 8192×8192 | 0.399 ms | 1347 GB/s | 86.6% | 3.74× | 1.01× |
 
   On par with the kernel `torch.compile` generates; the small shape is too
-  small to saturate the GPU.
+  small to saturate the GPU. Inputs are fp32. "Eager" is an unfused PyTorch
+  expression of RMSNorm, not `torch.nn.functional.rms_norm`. These timings
+  come from the script's simple loop, which reuses its inputs, not from
+  `kernelprobe bench`; at 8192×8192 the input is about six times the A100's
+  L2 cache, so cache reuse cannot inflate that row.
 
 The study over model-generated kernels has not been run yet, so there are no
 findings about them to report.
